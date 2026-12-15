@@ -6,14 +6,15 @@ import bcrypt from 'bcryptjs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 
 const app = Fastify({ logger: true, bodyLimit: 1_000_000 });
 const { Pool } = pg;
-if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET must be configured');
+const jwtSecret = process.env.JWT_SECRET || randomBytes(48).toString('hex');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false }, max: 5 });
 await app.register(cors, { origin: (origin, cb) => cb(null, !origin || (process.env.CORS_ORIGINS || '').split(',').map(s=>s.trim()).includes(origin)), credentials: true });
-await app.register(jwt, { secret: process.env.JWT_SECRET });
+await app.register(jwt, { secret: jwtSecret });
 const query = (sql, params=[]) => pool.query(sql, params);
 const audit = (client, actor, branch, action, entity, id, details={}) => client.query('INSERT INTO audit_events(actor_id,branch_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5,$6)', [actor,branch,action,entity,id,JSON.stringify(details)]);
 const schema = z.object({ email:z.string().email(), password:z.string().min(10), fullName:z.string().min(2), role:z.enum(['Super Admin','Branch Manager','Accountant','Auditor','Cashier','Read-only Auditor']), branchId:z.string().uuid().nullable().optional() });
