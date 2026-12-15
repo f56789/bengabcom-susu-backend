@@ -10,14 +10,14 @@ import { z } from 'zod';
 
 const app = Fastify({ logger: true, bodyLimit: 1_000_000 });
 const { Pool } = pg;
-if (!process.env.DATABASE_URL || !process.env.JWT_SECRET) throw new Error('DATABASE_URL and JWT_SECRET must be configured');
+if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET must be configured');
 const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: process.env.PGSSLMODE === 'disable' ? false : { rejectUnauthorized: false }, max: 5 });
 await app.register(cors, { origin: (origin, cb) => cb(null, !origin || (process.env.CORS_ORIGINS || '').split(',').map(s=>s.trim()).includes(origin)), credentials: true });
 await app.register(jwt, { secret: process.env.JWT_SECRET });
 const query = (sql, params=[]) => pool.query(sql, params);
 const audit = (client, actor, branch, action, entity, id, details={}) => client.query('INSERT INTO audit_events(actor_id,branch_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5,$6)', [actor,branch,action,entity,id,JSON.stringify(details)]);
 const schema = z.object({ email:z.string().email(), password:z.string().min(10), fullName:z.string().min(2), role:z.enum(['Super Admin','Branch Manager','Accountant','Auditor','Cashier','Read-only Auditor']), branchId:z.string().uuid().nullable().optional() });
-app.get('/healthz', async () => { await query('SELECT 1'); return { status:'ok', service:'bengabcom-susu-audit-api', database:'connected' }; });
+app.get('/healthz', async () => { if (!process.env.DATABASE_URL) return { status:'ok', service:'bengabcom-susu-audit-api', database:'not_configured' }; await query('SELECT 1'); return { status:'ok', service:'bengabcom-susu-audit-api', database:'connected' }; });
 app.decorate('authenticate', async function(req,reply){ try{await req.jwtVerify();}catch{return reply.code(401).send({error:'Authentication required'});} });
 app.post('/auth/login', async (req, reply) => {
  const parsed=z.object({email:z.string().email(),password:z.string().min(1)}).safeParse(req.body); if(!parsed.success) return reply.code(400).send({error:'Invalid login details'});
@@ -45,6 +45,5 @@ const insertTx=table=>async(req,reply)=>{if(!['Super Admin','Branch Manager','Ac
 app.post('/api/deposits',{preHandler:[app.authenticate]},insertTx('deposits'));
 app.post('/api/withdrawals',{preHandler:[app.authenticate]},insertTx('withdrawals'));
 app.setErrorHandler((error,req,reply)=>{req.log.error(error);reply.code(500).send({error:'Internal server error'});});
-const migration=await readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../migrations/001_initial.sql'),'utf8');
-await query(migration);
+if (process.env.DATABASE_URL) { const migration=await readFile(path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../migrations/001_initial.sql'),'utf8'); await query(migration); } else { app.log.warn('DATABASE_URL is not set; database migrations skipped until configured'); }
 const port=Number(process.env.PORT||10000); await app.listen({port,host:'0.0.0.0'});
