@@ -18,6 +18,7 @@ await app.register(jwt, { secret: jwtSecret });
 const query = (sql, params=[]) => pool.query(sql, params);
 const audit = (client, actor, branch, action, entity, id, details={}) => client.query('INSERT INTO audit_events(actor_id,branch_id,action,entity_type,entity_id,details) VALUES($1,$2,$3,$4,$5,$6)', [actor,branch,action,entity,id,JSON.stringify(details)]);
 const schema = z.object({ email:z.string().email(), password:z.string().min(10), fullName:z.string().min(2), role:z.enum(['Super Admin','Branch Manager','Accountant','Auditor','Cashier','Read-only Auditor']), branchId:z.string().uuid().nullable().optional() });
+app.get('/', async () => ({ service:'BENGABCOM SUSU AUDIT API', status:'online', health:'/healthz', apiVersion:'1.0' }));
 app.get('/healthz', async () => { if (!process.env.DATABASE_URL) return { status:'ok', service:'bengabcom-susu-audit-api', database:'not_configured' }; await query('SELECT 1'); return { status:'ok', service:'bengabcom-susu-audit-api', database:'connected' }; });
 app.decorate('authenticate', async function(req,reply){ try{await req.jwtVerify();}catch{return reply.code(401).send({error:'Authentication required'});} });
 app.post('/auth/login', async (req, reply) => {
