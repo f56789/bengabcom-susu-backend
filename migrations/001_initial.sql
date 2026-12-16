@@ -67,3 +67,17 @@ CREATE OR REPLACE FUNCTION prevent_audit_mutation() RETURNS trigger LANGUAGE plp
 BEGIN RAISE EXCEPTION 'audit_events is append-only'; END; $$;
 DROP TRIGGER IF EXISTS audit_events_no_update ON audit_events;
 CREATE TRIGGER audit_events_no_update BEFORE UPDATE OR DELETE ON audit_events FOR EACH ROW EXECUTE FUNCTION prevent_audit_mutation();
+
+-- Additional ledger tables used by the audit API.
+CREATE TABLE IF NOT EXISTS investment_interest (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), branch_id uuid NOT NULL REFERENCES branches(id),
+ customer_id uuid REFERENCES customers(id), amount_pesewas bigint NOT NULL CHECK(amount_pesewas >= 0),
+ transaction_date date NOT NULL, reference text, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS loan_repayments (
+ id uuid PRIMARY KEY DEFAULT gen_random_uuid(), loan_id uuid NOT NULL REFERENCES loans(id),
+ amount_pesewas bigint NOT NULL CHECK(amount_pesewas > 0), repayment_date date NOT NULL,
+ reference text, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_investment_interest_branch_date ON investment_interest(branch_id, transaction_date);
+CREATE INDEX IF NOT EXISTS idx_loan_repayments_loan_date ON loan_repayments(loan_id, repayment_date);
